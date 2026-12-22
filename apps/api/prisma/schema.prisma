@@ -1,0 +1,429 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum OrganizationRole {
+  SUPER_ADMIN
+  OWNER
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  LEFT
+}
+
+enum VotingRoundStatus {
+  DRAFT
+  NOMINATIONS_OPEN
+  NOMINATIONS_CLOSED
+  VOTING_OPEN
+  VOTING_CLOSED
+  FINALIZED
+  CANCELLED
+}
+
+enum NominationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum PointTransactionType {
+  AWARD_WIN
+}
+
+enum OutboxEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  DEAD_LETTER
+}
+
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  email            String    @unique
+  passwordHash     String    @map("password_hash")
+  name             String
+  avatarUrl        String?   @map("avatar_url")
+  emailVerifiedAt  DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  status           UserStatus @default(ACTIVE)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships          OrganizationMembership[]
+  refreshSessions      RefreshSession[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens  PasswordResetToken[]
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+  finalizedRounds      VotingRound[] @relation("RoundFinalizer")
+  finalizedResults     VotingResult[] @relation("ResultFinalizer")
+
+  @@index([createdAt])
+  @@map("users")
+}
+
+model RefreshSession {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  tokenHash           String    @unique @map("token_hash")
+  familyId            String    @db.Uuid @map("family_id")
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedReason       String?   @map("revoked_reason")
+  replacedBySessionId String?   @map("replaced_by_session_id") @db.Uuid
+  userAgent           String?   @map("user_agent")
+  ipAddress           String?   @map("ip_address")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt          DateTime? @map("last_used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@index([familyId])
+  @@map("refresh_sessions")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Organization {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  description String?
+  settings    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  memberships      OrganizationMembership[]
+  departments      Department[]
+  awards           Award[]
+  votingRounds     VotingRound[]
+  nominations      Nomination[]
+  votes            Vote[]
+  votingResults    VotingResult[]
+  pointTransactions PointTransaction[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  outboxEvents     OutboxEvent[]
+
+  @@index([createdAt])
+  @@map("organizations")
+}
+
+model OrganizationMembership {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           OrganizationRole @default(EMPLOYEE)
+  status         MembershipStatus @default(ACTIVE)
+  departmentId   String?          @map("department_id") @db.Uuid
+  joinedAt       DateTime?        @map("joined_at") @db.Timestamptz(3)
+  invitedAt      DateTime?        @map("invited_at") @db.Timestamptz(3)
+  leftAt         DateTime?        @map("left_at") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department   Department?  @relation(fields: [organizationId, departmentId], references: [organizationId, id])
+
+  nominationsAsNominee Nomination[] @relation("Nominee")
+  nominationsAsNominator Nomination[] @relation("Nominator")
+  nominationsModerated Nomination[] @relation("Moderator")
+  votesCast            Vote[]
+  resultsWon           VotingResult[]
+  pointTransactions    PointTransaction[]
+
+  @@unique([organizationId, userId])
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@index([userId, status])
+  @@index([organizationId, departmentId])
+  @@map("organization_memberships")
+}
+
+model Department {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  description    String?
+  color          String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      OrganizationMembership[]
+
+  @@unique([organizationId, name])
+  @@unique([organizationId, id])
+  @@index([organizationId])
+  @@map("departments")
+}
+
+model Award {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  description    String
+  icon           String?
+  category       String?
+  points         Int      @default(0)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rounds       VotingRound[]
+  votingResults VotingResult[]
+  pointTransactions PointTransaction[]
+
+  @@unique([organizationId, name])
+  @@unique([organizationId, id])
+  @@index([organizationId, isActive])
+  @@map("awards")
+}
+
+model VotingRound {
+  id                 String             @id @default(uuid()) @db.Uuid
+  organizationId     String             @map("organization_id") @db.Uuid
+  awardId            String             @map("award_id") @db.Uuid
+  title              String
+  description        String?
+  status             VotingRoundStatus  @default(DRAFT)
+  nominationsStartAt DateTime?          @map("nominations_start_at") @db.Timestamptz(3)
+  nominationsEndAt   DateTime?          @map("nominations_end_at") @db.Timestamptz(3)
+  startsAt           DateTime           @map("starts_at") @db.Timestamptz(3)
+  endsAt             DateTime           @map("ends_at") @db.Timestamptz(3)
+  closedAt           DateTime?          @map("closed_at") @db.Timestamptz(3)
+  finalizedAt        DateTime?          @map("finalized_at") @db.Timestamptz(3)
+  finalizedById      String?            @map("finalized_by_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  award        Award        @relation(fields: [organizationId, awardId], references: [organizationId, id])
+  finalizedBy  User?        @relation("RoundFinalizer", fields: [finalizedById], references: [id])
+
+  nominations   Nomination[]
+  votes        Vote[]
+  results      VotingResult[]
+  pointTransactions PointTransaction[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status])
+  @@index([awardId])
+  @@index([organizationId, endsAt])
+  @@index([status, endsAt])
+  @@map("voting_rounds")
+}
+
+model Nomination {
+  id                    String           @id @default(uuid()) @db.Uuid
+  organizationId        String           @map("organization_id") @db.Uuid
+  roundId               String           @map("round_id") @db.Uuid
+  nomineeMembershipId   String           @map("nominee_membership_id") @db.Uuid
+  nominatorMembershipId String           @map("nominator_membership_id") @db.Uuid
+  reason                String
+  status                NominationStatus @default(PENDING)
+  moderatedById         String?          @map("moderated_by_id") @db.Uuid
+  moderatedAt           DateTime?        @map("moderated_at") @db.Timestamptz(3)
+  moderationNote        String?          @map("moderation_note")
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  round        VotingRound  @relation(fields: [organizationId, roundId], references: [organizationId, id])
+  nominee      OrganizationMembership @relation("Nominee", fields: [organizationId, nomineeMembershipId], references: [organizationId, id])
+  nominator    OrganizationMembership @relation("Nominator", fields: [organizationId, nominatorMembershipId], references: [organizationId, id])
+  moderator    OrganizationMembership? @relation("Moderator", fields: [organizationId, moderatedById], references: [organizationId, id])
+  votes        Vote[]
+
+  @@unique([roundId, nomineeMembershipId])
+  @@unique([organizationId, id])
+  @@index([roundId, status])
+  @@index([organizationId, status])
+  @@index([nomineeMembershipId])
+  @@index([nominatorMembershipId])
+  @@map("nominations")
+}
+
+model Vote {
+  id                 String   @id @default(uuid()) @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  roundId            String   @map("round_id") @db.Uuid
+  nominationId       String   @map("nomination_id") @db.Uuid
+  voterMembershipId  String   @map("voter_membership_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  round        VotingRound  @relation(fields: [organizationId, roundId], references: [organizationId, id])
+  nomination   Nomination   @relation(fields: [organizationId, nominationId], references: [organizationId, id], onDelete: Restrict)
+  voter        OrganizationMembership @relation(fields: [organizationId, voterMembershipId], references: [organizationId, id])
+
+  @@unique([roundId, voterMembershipId])
+  @@index([roundId, nominationId])
+  @@index([organizationId, createdAt])
+  @@map("votes")
+}
+
+model VotingResult {
+  id                   String   @id @default(uuid()) @db.Uuid
+  organizationId       String   @map("organization_id") @db.Uuid
+  roundId              String   @map("round_id") @db.Uuid
+  awardId              String   @map("award_id") @db.Uuid
+  winnerMembershipId   String   @map("winner_membership_id") @db.Uuid
+  voteCount            Int      @map("vote_count")
+  isTie                Boolean  @default(false) @map("is_tie")
+  rank                 Int      @default(1)
+  snapshot             Json     @default("{}")
+  finalizedAt          DateTime @default(now()) @map("finalized_at") @db.Timestamptz(3)
+  finalizedById        String?  @map("finalized_by_id") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  round        VotingRound  @relation(fields: [organizationId, roundId], references: [organizationId, id])
+  award        Award        @relation(fields: [organizationId, awardId], references: [organizationId, id])
+  winner       OrganizationMembership @relation(fields: [organizationId, winnerMembershipId], references: [organizationId, id])
+  finalizedBy  User? @relation("ResultFinalizer", fields: [finalizedById], references: [id])
+
+  @@unique([roundId, winnerMembershipId])
+  @@index([organizationId, finalizedAt])
+  @@index([roundId])
+  @@map("voting_results")
+}
+
+model PointTransaction {
+  id                 String                @id @default(uuid()) @db.Uuid
+  organizationId     String                @map("organization_id") @db.Uuid
+  membershipId       String                @map("membership_id") @db.Uuid
+  roundId            String?               @map("round_id") @db.Uuid
+  awardId            String?               @map("award_id") @db.Uuid
+  type               PointTransactionType  @default(AWARD_WIN)
+  points             Int
+  idempotencyKey     String                @unique @map("idempotency_key")
+  description        String
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  membership   OrganizationMembership @relation(fields: [organizationId, membershipId], references: [organizationId, id])
+  round        VotingRound? @relation(fields: [organizationId, roundId], references: [organizationId, id])
+  award        Award?       @relation(fields: [organizationId, awardId], references: [organizationId, id])
+
+  @@index([organizationId, membershipId])
+  @@index([organizationId, createdAt])
+  @@map("point_transactions")
+}
+
+model Notification {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String?   @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  type           String
+  title          String
+  body           String
+  data           Json      @default("{}")
+  readAt         DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([organizationId, userId])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id                String   @id @default(uuid()) @db.Uuid
+  organizationId    String?  @map("organization_id") @db.Uuid
+  actorUserId       String?  @map("actor_user_id") @db.Uuid
+  actorMembershipId String?  @map("actor_membership_id") @db.Uuid
+  action            String
+  entityType        String   @map("entity_type")
+  entityId          String?  @map("entity_id") @db.Uuid
+  metadata          Json     @default("{}")
+  requestId         String?  @map("request_id")
+  ipAddress         String?  @map("ip_address")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String?          @map("organization_id") @db.Uuid
+  aggregateType  String           @map("aggregate_type")
+  aggregateId    String           @map("aggregate_id") @db.Uuid
+  eventType      String           @map("event_type")
+  payload        Json
+  status         OutboxEventStatus @default(PENDING)
+  attempts       Int              @default(0)
+  availableAt    DateTime         @default(now()) @map("available_at") @db.Timestamptz(3)
+  lockedAt       DateTime?        @map("locked_at") @db.Timestamptz(3)
+  lockedBy       String?          @map("locked_by")
+  lastError      String?          @map("last_error")
+  processedAt    DateTime?        @map("processed_at") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@index([organizationId, createdAt])
+  @@index([eventType])
+  @@map("outbox_events")
+}
