@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:22-alpine AS base
+FROM node:26-alpine AS base
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 WORKDIR /app
 
@@ -18,7 +18,7 @@ RUN pnpm --filter @office-drama/api prisma:generate
 RUN pnpm --filter @office-drama/api build
 RUN pnpm --filter @office-drama/api deploy --prod --legacy /prod/api
 
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 RUN addgroup -S nodejs -g 1001 && adduser -S nestjs -u 1001 -G nodejs
 WORKDIR /app
 ENV NODE_ENV=production
