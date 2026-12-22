@@ -12,6 +12,13 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # NestJS packages must stay on the v10 line to match @nestjs/core 10.
+      - dependency-name: "@nestjs/*"
+        update-types: ["version-update:semver-major"]
+      # Vitest 3.x requires tinypool 1.x; wait for a coordinated test-tool upgrade.
+      - dependency-name: "tinypool"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -22,8 +29,15 @@ updates:
     directory: /apps/api
     schedule:
       interval: weekly
+    ignore:
+      # Node.js runtime majors are upgraded deliberately and tested separately.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directory: /apps/web
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]

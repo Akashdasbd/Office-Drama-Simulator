@@ -19,7 +19,24 @@
       "dependsOn": ["^build"]
     },
     "test:integration": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "env": [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "RUN_DATABASE_TESTS",
+        "NODE_ENV",
+        "JWT_ACCESS_SECRET",
+        "JWT_ACCESS_TTL",
+        "JWT_REFRESH_TTL",
+        "CSRF_SECRET",
+        "COOKIE_DOMAIN",
+        "COOKIE_SECURE",
+        "COOKIE_SAME_SITE",
+        "CORS_ORIGIN",
+        "API_URL",
+        "APP_NAME",
+        "LOG_LEVEL"
+      ]
     }
   }
 }
