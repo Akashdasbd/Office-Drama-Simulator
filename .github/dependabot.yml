@@ -19,6 +19,13 @@ updates:
       # Vitest 3.x requires tinypool 1.x; wait for a coordinated test-tool upgrade.
       - dependency-name: "tinypool"
         update-types: ["version-update:semver-major"]
+      # Prisma 7 and Node 26 typings are major upgrades; handle deliberately.
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/client"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
